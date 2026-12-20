@@ -62,9 +62,11 @@
       background: var(--accent2);
       cursor: pointer;
     }
-    .btn:hover { filter: brightness(1.08); }
+    .btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn:disabled { cursor: not-allowed; opacity: .55; }
     .btn-ok { background: #059669; }
     .btn-ghost { background: #334155; }
+    .btn-warn { background: #b45309; }
     .btn-full { width: 100%; margin-top: 12px; }
     .pill {
       display: inline-flex;
@@ -106,6 +108,16 @@
       border-radius: 12px;
       padding: 14px;
       margin-top: 10px;
+    }
+    .notice {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+      font-size: 13px;
+      display: none;
     }
     .bar {
       height: 10px;
@@ -227,8 +239,9 @@
       </div>
 
       <div id="previewAds"></div>
+      <div id="previewCooldown" class="notice"></div>
 
-      <button class="btn btn-ok btn-full" onclick="enterGate()">รับคีย์</button>
+      <button id="claimBtn" class="btn btn-ok btn-full" onclick="enterGate()">รับคีย์</button>
     </section>
 
     <!-- 5. GATE -->
@@ -236,6 +249,7 @@
       <div class="brand">OFIRIGO GATE</div>
       <div id="gateUrl" class="codebox"></div>
       <h1 id="gateHeader" style="margin-top:12px;">[S] KEY &lt;-- KEY</h1>
+      <div id="gateCooldown" class="notice"></div>
 
       <div class="step-box">
         <div class="row between">
@@ -263,7 +277,7 @@
         <div class="bar"><i id="botBar"></i></div>
       </div>
 
-      <button id="warpBtn" class="btn btn-ok btn-full" onclick="warpToKey()" disabled style="opacity:.5;">
+      <button id="warpBtn" class="btn btn-ok btn-full" onclick="warpToKey()" disabled>
         วาบไปลิ้ง
       </button>
       <div class="muted" style="margin-top:6px;">ปลายทาง: https://koanqgoremaop/qpamsgo/key</div>
@@ -273,18 +287,22 @@
     <section id="view-key" class="card view">
       <div class="brand">https://koanqgoremaop/qpamsgo/key</div>
       <h1>คีย์ของคุณ</h1>
-      <div class="muted">อายุการใช้งาน: <strong>12 ชั่วโมง</strong></div>
+      <div class="muted">อายุการใช้งาน: <strong>12 ชั่วโมง</strong> (จำกัด 1 คีย์ / 12 ชม.)</div>
       <div id="finalKeyValue" class="key-out">FREE-XXXX</div>
+      <div id="finalCooldown" class="notice" style="display:block;"></div>
       <div id="finalApiPreview" class="codebox"></div>
       <div class="row" style="margin-top:12px;">
         <button class="btn btn-ok" onclick="copyFinalKey()">ก๊อปปี้คีย์</button>
-        <button class="btn btn-ghost" onclick="switchView('view-preview')">กลับหน้าหลักคีย์</button>
+        <button class="btn btn-ghost" onclick="openPreviewKeySite()">กลับหน้าหลักคีย์</button>
+        <button class="btn btn-warn" onclick="resetCurrentCooldown()">รีเซ็ตล็อก 12 ชม. (เทส)</button>
       </div>
     </section>
   </div>
 
   <script>
     const STORE_KEY = "ofirigo_key_sites_v1";
+    const COOLDOWN_PREFIX = "ofirigo_12h_lock_v1_";
+    const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
     const WORD_POOL = [
       "nova","rift","pulse","echo","cipher","apex","volt","drift","onyx","halo",
       "flux","zenith","arc","kilo","orbit","prism","spark","shard","crest","nexus",
@@ -293,6 +311,7 @@
     let currentConfig = null;
     let botVerified = false;
     let generatedFreeKey = "";
+    let cooldownInterval = null;
 
     function switchView(id) {
       document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
@@ -317,6 +336,94 @@
         out.push(WORD_POOL[Math.floor(Math.random() * WORD_POOL.length)]);
       }
       return out.join("-");
+    }
+
+    function getLockKey(cfg) {
+      const scope = cfg?.id || cfg?.slug || cfg?.name || "default";
+      return COOLDOWN_PREFIX + encodeURIComponent(String(scope).toLowerCase());
+    }
+
+    function getActiveLock(cfg) {
+      if (!cfg) return null;
+      try {
+        const raw = localStorage.getItem(getLockKey(cfg));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.expiresAt !== "number") return null;
+        if (Date.now() >= parsed.expiresAt) {
+          localStorage.removeItem(getLockKey(cfg));
+          return null;
+        }
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+
+    function setActiveLock(cfg, keyValue) {
+      if (!cfg) return null;
+      const now = Date.now();
+      const lock = {
+        key: keyValue,
+        issuedAt: now,
+        expiresAt: now + TWELVE_HOURS_MS
+      };
+      localStorage.setItem(getLockKey(cfg), JSON.stringify(lock));
+      return lock;
+    }
+
+    function formatRemaining(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+      const s = String(totalSec % 60).padStart(2, "0");
+      return `${h}:${m}:${s}`;
+    }
+
+    function refreshCooldownUI() {
+      const lock = getActiveLock(currentConfig);
+      const previewNotice = document.getElementById("previewCooldown");
+      const gateNotice = document.getElementById("gateCooldown");
+      const finalNotice = document.getElementById("finalCooldown");
+      const claimBtn = document.getElementById("claimBtn");
+      const botBtn = document.getElementById("botBtn");
+
+      if (!lock) {
+        previewNotice.style.display = "none";
+        gateNotice.style.display = "none";
+        finalNotice.textContent = "สถานะ: พร้อมรับคีย์ใหม่ได้เมื่อครบ 12 ชั่วโมง";
+        claimBtn.disabled = false;
+        claimBtn.textContent = "รับคีย์";
+        return;
+      }
+
+      const rem = formatRemaining(lock.expiresAt - Date.now());
+      const msg = `เครื่องนี้รับคีย์ไปแล้ว (1 คีย์ / 12 ชม.) คีย์เดิม: ${lock.key} — เหลืออีก ${rem}`;
+
+      previewNotice.textContent = msg;
+      previewNotice.style.display = "block";
+      gateNotice.textContent = msg;
+      gateNotice.style.display = "block";
+      finalNotice.textContent = `ล็อก 1 คีย์ / 12 ชม. กำลังทำงาน: เหลืออีก ${rem}`;
+
+      claimBtn.disabled = true;
+      claimBtn.textContent = `ติดล็อก 12 ชม. (เหลือ ${rem})`;
+      if (botBtn) botBtn.disabled = true;
+    }
+
+    function startCooldownTicker() {
+      if (cooldownInterval) clearInterval(cooldownInterval);
+      refreshCooldownUI();
+      cooldownInterval = setInterval(refreshCooldownUI, 1000);
+    }
+
+    function resetCurrentCooldown() {
+      if (!currentConfig) return;
+      localStorage.removeItem(getLockKey(currentConfig));
+      botVerified = false;
+      generatedFreeKey = "";
+      refreshCooldownUI();
+      openPreviewKeySite();
     }
 
     function encodeState(obj) {
@@ -407,6 +514,7 @@ return verifyKey`;
       if (!item) return;
       currentConfig = item;
       renderStyledAndPreview();
+      startCooldownTicker();
       switchView("view-preview");
     }
 
@@ -447,114 +555,4 @@ return verifyKey`;
         visitUrl,
         guideUrl,
         scriptApi,
-        styledUrl: `https://Ofirigoand%ka#q/19/10H#qnak>key+m;*qorEiy"aek/dhJ*/an15d-(${safeSlug})-webk∆×se%lect`
-      };
-
-      saveConfig(currentConfig);
-      switchView("view-loading");
-
-      const bar = document.getElementById("buildBar");
-      const log = document.getElementById("buildLog");
-      let p = 0;
-      const timer = setInterval(() => {
-        p += 5;
-        bar.style.width = p + "%";
-        log.textContent = p < 50
-          ? "กำลังสร้างเว็บไซต์คีย์.... เชื่อมโฆษณา"
-          : "กำลังสร้างเว็บไซต์คีย์.... ผูก API และคีย์";
-        if (p >= 100) {
-          clearInterval(timer);
-          renderStyledAndPreview();
-          switchView("view-created");
-        }
-      }, 60);
-    }
-
-    function renderStyledAndPreview() {
-      if (!currentConfig) return;
-      const shareUrl = buildShareUrl(currentConfig);
-      document.getElementById("shareableUrl").textContent = shareUrl;
-      document.getElementById("styledKeyUrl").textContent = currentConfig.styledUrl;
-      document.getElementById("previewTitle").textContent = `ระบบคีย์ (${currentConfig.name})`;
-
-      const adsWrap = document.getElementById("previewAds");
-      if (!currentConfig.adsEnabled) {
-        adsWrap.innerHTML = `<div class="step-box muted">โฆษณาถูกตั้งเป็น: ปิด (บันทึกไว้ ${currentConfig.ads.length} ลิ้ง)</div>`;
-      } else {
-        adsWrap.innerHTML = currentConfig.ads.map((url, i) => `
-          <div class="ad-card">
-            <div>
-              <div class="muted">โฆษณา #${i + 1}</div>
-              <a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>
-            </div>
-            <span class="pill">AD</span>
-          </div>
-        `).join("");
-      }
-    }
-
-    function copyShareUrl() {
-      if (!currentConfig) return;
-      copyText(buildShareUrl(currentConfig));
-    }
-
-    function copyStyledUrl() {
-      if (!currentConfig) return;
-      copyText(currentConfig.styledUrl);
-    }
-
-    function openPreviewKeySite() {
-      renderStyledAndPreview();
-      switchView("view-preview");
-    }
-
-    function enterGate() {
-      if (!currentConfig) return;
-      botVerified = false;
-      document.getElementById("botStatus").textContent = "ยังไม่เสร็จ";
-      document.getElementById("botStatus").style.color = "var(--warn)";
-      document.getElementById("botCounter").textContent = "0 / 100";
-      document.getElementById("botBar").style.width = "0%";
-      document.getElementById("botBtn").disabled = false;
-
-      const warp = document.getElementById("warpBtn");
-      warp.disabled = true;
-      warp.style.opacity = ".5";
-
-      const words21Plus = randomWords(24);
-      document.getElementById("gateUrl").textContent =
-        `https://inkasluam10296a1%/₭0/¢%\\1(${words21Plus})`;
-      document.getElementById("gateHeader").textContent =
-        `[S] ${currentConfig.name} <-- KEY`;
-
-      const vLink = document.getElementById("gateVisitLink");
-      vLink.href = currentConfig.visitUrl;
-      vLink.textContent = currentConfig.visitUrl;
-
-      const gLink = document.getElementById("gateGuideLink");
-      gLink.href = currentConfig.guideUrl;
-      gLink.textContent = currentConfig.guideUrl;
-
-      switchView("view-gate");
-    }
-
-    function runBotCheck() {
-      const btn = document.getElementById("botBtn");
-      const counter = document.getElementById("botCounter");
-      const bar = document.getElementById("botBar");
-      const status = document.getElementById("botStatus");
-      btn.disabled = true;
-
-      let n = 0;
-      const timer = setInterval(() => {
-        n += 2;
-        counter.textContent = `${n} / 100`;
-        bar.style.width = `${n}%`;
-        if (n >= 100) {
-          clearInterval(timer);
-          botVerified = true;
-          status.textContent = "เสร็จแล้ว!";
-          status.style.color = "var(--ok)";
-          const warp = document.getElementById("warpBtn");
-          warp.disabled = false;
-          warp.s
+        styledUrl: `https://Ofirigoand%ka#q/19/10H#qnak>key+m;*qorEiy"aek/dhJ*/an15

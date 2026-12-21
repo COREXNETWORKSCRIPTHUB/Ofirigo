@@ -217,7 +217,7 @@
       <div class="muted">ลิงก์แชร์เปิดใช้งานจริง (ส่งให้คนอื่นกดได้)</div>
       <div id="shareableUrl" class="codebox"></div>
 
-      <div class="muted" style="margin-top:10px;">ลิงก์ธีมแสดงผล</div>
+      <div class="muted" style="margin-top:10px;">ลิงก์ธีมแสดงผล (31 คำ ลงท้าย 3XG)</div>
       <div id="styledKeyUrl" class="codebox"></div>
 
       <div class="row" style="margin-top:12px;">
@@ -280,12 +280,12 @@
       <button id="warpBtn" class="btn btn-ok btn-full" onclick="warpToKey()" disabled>
         วาบไปลิ้ง
       </button>
-      <div class="muted" style="margin-top:6px;">ปลายทาง: https://koanqgoremaop/qpamsgo/key</div>
+      <div class="muted" style="margin-top:6px;">ปลายทาง: https://ofirigo.onrender.com/#key</div>
     </section>
 
     <!-- 6. FINAL KEY -->
     <section id="view-key" class="card view">
-      <div class="brand">https://koanqgoremaop/qpamsgo/key</div>
+      <div class="brand">OFIRIGO KEY OUTPUT</div>
       <h1>คีย์ของคุณ</h1>
       <div class="muted">อายุการใช้งาน: <strong>12 ชั่วโมง</strong> (จำกัด 1 คีย์ / 12 ชม.)</div>
       <div id="finalKeyValue" class="key-out">FREE-XXXX</div>
@@ -303,11 +303,6 @@
     const STORE_KEY = "ofirigo_key_sites_v1";
     const COOLDOWN_PREFIX = "ofirigo_12h_lock_v1_";
     const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
-    const WORD_POOL = [
-      "nova","rift","pulse","echo","cipher","apex","volt","drift","onyx","halo",
-      "flux","zenith","arc","kilo","orbit","prism","spark","shard","crest","nexus",
-      "forge","vortex","cobalt","atlas","surge","matrix","flare","delta","quasar","byte"
-    ];
     let currentConfig = null;
     let botVerified = false;
     let generatedFreeKey = "";
@@ -330,12 +325,23 @@
       return "https://" + v;
     }
 
-    function randomWords(count) {
+    function randomMix31End3XG() {
+      const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#/";
       const out = [];
-      for (let i = 0; i < count; i++) {
-        out.push(WORD_POOL[Math.floor(Math.random() * WORD_POOL.length)]);
+      for (let i = 0; i < 30; i++) {
+        const len = Math.floor(Math.random() * 4) + 4;
+        let token = "";
+        for (let j = 0; j < len; j++) {
+          token += chars[Math.floor(Math.random() * chars.length)];
+        }
+        out.push(token);
       }
+      out.push("3XG");
       return out.join("-");
+    }
+
+    function buildOamolkThemeUrl() {
+      return `https://ofirigo.onrender.com/#${randomMix31End3XG()}`;
     }
 
     function getLockKey(cfg) {
@@ -463,7 +469,7 @@
       const key = (document.getElementById("customKey").value || "FREE-KEY").trim();
       document.getElementById("scriptApi").value =
 `-- Ofirigo API Key Binder (${name})
-local API_ENDPOINT = "https://koanqgoremaop/qpamsgo/key"
+local API_ENDPOINT = "https://ofirigo.onrender.com/#key"
 local CONFIGURED_KEY = "${key.replace(/"/g, "")}"
 
 local function verifyKey(inputKey)
@@ -512,7 +518,10 @@ return verifyKey`;
     function loadSaved(idx) {
       const item = getSavedList()[idx];
       if (!item) return;
-      currentConfig = item;
+      currentConfig = {
+        ...item,
+        styledUrl: item.styledUrl || buildOamolkThemeUrl()
+      };
       renderStyledAndPreview();
       startCooldownTicker();
       switchView("view-preview");
@@ -555,4 +564,184 @@ return verifyKey`;
         visitUrl,
         guideUrl,
         scriptApi,
-        styledUrl: `https://Ofirigoand%ka#q/19/10H#qnak>key+m;*qorEiy"aek/dhJ*/an15
+        styledUrl: buildOamolkThemeUrl()
+      };
+
+      saveConfig(currentConfig);
+      switchView("view-loading");
+
+      const bar = document.getElementById("buildBar");
+      const log = document.getElementById("buildLog");
+      let p = 0;
+      const timer = setInterval(() => {
+        p += 5;
+        bar.style.width = p + "%";
+        log.textContent = p < 50
+          ? "กำลังสร้างเว็บไซต์คีย์.... เชื่อมโฆษณา"
+          : "กำลังสร้างเว็บไซต์คีย์.... ผูก API และคีย์";
+        if (p >= 100) {
+          clearInterval(timer);
+          renderStyledAndPreview();
+          startCooldownTicker();
+          switchView("view-created");
+        }
+      }, 60);
+    }
+
+    function renderStyledAndPreview() {
+      if (!currentConfig) return;
+      const shareUrl = buildShareUrl(currentConfig);
+      document.getElementById("shareableUrl").textContent = shareUrl;
+      document.getElementById("styledKeyUrl").textContent = currentConfig.styledUrl;
+      document.getElementById("previewTitle").textContent = `ระบบคีย์ (${currentConfig.name})`;
+
+      const adsWrap = document.getElementById("previewAds");
+      if (!currentConfig.adsEnabled) {
+        adsWrap.innerHTML = `<div class="step-box muted">โฆษณาถูกตั้งเป็น: ปิด (บันทึกไว้ ${currentConfig.ads.length} ลิ้ง)</div>`;
+      } else {
+        adsWrap.innerHTML = currentConfig.ads.map((url, i) => `
+          <div class="ad-card">
+            <div>
+              <div class="muted">โฆษณา #${i + 1}</div>
+              <a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>
+            </div>
+            <span class="pill">AD</span>
+          </div>
+        `).join("");
+      }
+      refreshCooldownUI();
+    }
+
+    function copyShareUrl() {
+      if (!currentConfig) return;
+      copyText(buildShareUrl(currentConfig));
+    }
+
+    function copyStyledUrl() {
+      if (!currentConfig) return;
+      copyText(currentConfig.styledUrl);
+    }
+
+    function openPreviewKeySite() {
+      renderStyledAndPreview();
+      startCooldownTicker();
+      switchView("view-preview");
+    }
+
+    function enterGate() {
+      if (!currentConfig) return;
+      const lock = getActiveLock(currentConfig);
+      if (lock) {
+        generatedFreeKey = lock.key;
+        document.getElementById("finalKeyValue").textContent = generatedFreeKey;
+        document.getElementById("finalApiPreview").textContent =
+          currentConfig.scriptApi || `Key Bound: ${currentConfig.customKey}`;
+        startCooldownTicker();
+        switchView("view-key");
+        return;
+      }
+
+      botVerified = false;
+      document.getElementById("botStatus").textContent = "ยังไม่เสร็จ";
+      document.getElementById("botStatus").style.color = "var(--warn)";
+      document.getElementById("botCounter").textContent = "0 / 100";
+      document.getElementById("botBar").style.width = "0%";
+      document.getElementById("botBtn").disabled = false;
+      document.getElementById("warpBtn").disabled = true;
+
+      document.getElementById("gateUrl").textContent = buildOamolkThemeUrl();
+      document.getElementById("gateHeader").textContent =
+        `[S] ${currentConfig.name} <-- KEY`;
+
+      const vLink = document.getElementById("gateVisitLink");
+      vLink.href = currentConfig.visitUrl;
+      vLink.textContent = currentConfig.visitUrl;
+
+      const gLink = document.getElementById("gateGuideLink");
+      gLink.href = currentConfig.guideUrl;
+      gLink.textContent = currentConfig.guideUrl;
+
+      startCooldownTicker();
+      switchView("view-gate");
+    }
+
+    function runBotCheck() {
+      if (getActiveLock(currentConfig)) {
+        refreshCooldownUI();
+        return;
+      }
+      const btn = document.getElementById("botBtn");
+      const counter = document.getElementById("botCounter");
+      const bar = document.getElementById("botBar");
+      const status = document.getElementById("botStatus");
+      btn.disabled = true;
+
+      let n = 0;
+      const timer = setInterval(() => {
+        n += 2;
+        counter.textContent = `${n} / 100`;
+        bar.style.width = `${n}%`;
+        if (n >= 100) {
+          clearInterval(timer);
+          botVerified = true;
+          status.textContent = "เสร็จแล้ว!";
+          status.style.color = "var(--ok)";
+          document.getElementById("warpBtn").disabled = false;
+        }
+      }, 30);
+    }
+
+    function warpToKey() {
+      if (!currentConfig) return;
+      const existing = getActiveLock(currentConfig);
+      if (existing) {
+        generatedFreeKey = existing.key;
+      } else {
+        if (!botVerified) return;
+        const randCode = Math.random().toString(36).slice(2, 10).toUpperCase();
+        generatedFreeKey = `FREE-${randCode}`;
+        setActiveLock(currentConfig, generatedFreeKey);
+      }
+
+      document.getElementById("finalKeyValue").textContent = generatedFreeKey;
+      document.getElementById("finalApiPreview").textContent =
+        currentConfig.scriptApi || `Key Bound: ${currentConfig.customKey}`;
+      startCooldownTicker();
+      switchView("view-key");
+    }
+
+    function copyFinalKey() {
+      if (generatedFreeKey) copyText(generatedFreeKey);
+    }
+
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); }
+      catch {
+        const t = document.createElement("textarea");
+        t.value = text;
+        document.body.appendChild(t);
+        t.select();
+        document.execCommand("copy");
+        t.remove();
+      }
+    }
+
+    (function initFromHash() {
+      const m = (location.hash || "").match(/state=([^&]+)/);
+      if (!m) return;
+      try {
+        const cfg = decodeState(decodeURIComponent(m[1]));
+        if (cfg && cfg.name) {
+          currentConfig = {
+            ...cfg,
+            styledUrl: buildOamolkThemeUrl()
+          };
+          renderStyledAndPreview();
+          startCooldownTicker();
+          switchView("view-preview");
+        }
+      } catch {}
+    })();
+  </script>
+</body>
+</html>
